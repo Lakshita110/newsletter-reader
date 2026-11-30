@@ -1,5 +1,5 @@
 import type { InboxItem } from "@/app/lib/feed-types";
-import type { TodayQueue } from "./queue";
+import { TODAY_LIMIT, type TodayQueue } from "./queue";
 
 /**
  * Keeps Today from reshuffling under her thumb.
@@ -7,7 +7,8 @@ import type { TodayQueue } from "./queue";
  * Once the page has loaded (or she has started touching it), the order of
  * the feed and the Newsletters list is frozen for the session. After that,
  * only her own actions change what's shown: finishing or saving an item
- * removes it, Undo puts it back in its old place. Anything that arrives or
+ * removes it (and the next best item joins at the bottom), Undo puts it back
+ * in its old place. Anything that arrives or
  * gets re-ranked later waits behind a "N new" button, and Refresh applies it.
  *
  * The frozen order lives in sessionStorage so a trip into the reader and back
@@ -38,7 +39,14 @@ export function applyFrozenOrder(
 ): StableQueue {
   if (!frozen) return { ...queue, pending: { feed: 0, newsletters: 0 } };
   const keep = (ids: string[]) => ids.map((id) => open.get(id)).filter((item): item is InboxItem => Boolean(item));
-  const feed = keep(frozen.feed);
+  const kept = keep(frozen.feed);
+  // Refill: each item she removes makes room for the next one from the fresh
+  // top list, added at the bottom so nothing above it moves.
+  const keptIds = new Set(kept.map((i) => i.id));
+  const refill = queue.feed
+    .filter((i) => !keptIds.has(i.id))
+    .slice(0, Math.max(0, Math.min(frozen.feed.length, TODAY_LIMIT) - kept.length));
+  const feed = [...kept, ...refill];
   const newsletters = keep(frozen.newsletters);
   const inFeed = new Set(feed.map((i) => i.id));
   const frozenFeed = new Set(frozen.feed);
@@ -53,7 +61,7 @@ export function applyFrozenOrder(
     covered: notInFeed(queue.covered),
     continue: notInFeed(queue.continue),
     pending: {
-      feed: queue.feed.filter((i) => !frozenFeed.has(i.id)).length,
+      feed: queue.feed.filter((i) => !frozenFeed.has(i.id) && !inFeed.has(i.id)).length,
       newsletters: queue.newsletters.filter((i) => !frozenNewsletters.has(i.id)).length,
     },
   };

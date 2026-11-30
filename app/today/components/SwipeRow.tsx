@@ -10,7 +10,8 @@ const FLICK_SPEED = 0.3;
 const MAX_DRAG_PX = 160;
 /** How long the row takes to slide off screen before it's removed from the list. */
 const FLY_MS = 180;
-const HINT_KEY = "nr_swipe_hint_seen";
+// v2: shown once more after she couldn't find how to remove a row (2026-11-30).
+const HINT_KEY = "nr_swipe_hint_seen_v2";
 /**
  * Movement needed before we decide swipe vs scroll. Small on purpose: iOS
  * commits to scrolling on the first few pixels of a move, and once it has, a
@@ -61,7 +62,7 @@ function subscribeHint(onChange: () => void) {
 export function SwipeHint() {
   const seen = useSyncExternalStore(subscribeHint, hintSeen, () => true);
   if (seen) return null;
-  return <p className="swipe-hint">Tap × or swipe left to remove, swipe right to save.</p>;
+  return <p className="swipe-hint">Swipe left to remove, right to save.</p>;
 }
 
 export function SwipeRow({

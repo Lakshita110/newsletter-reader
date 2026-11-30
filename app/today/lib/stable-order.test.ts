@@ -44,6 +44,17 @@ describe("applyFrozenOrder", () => {
     expect(ids(applyFrozenOrder(queue(["a", "b", "c"]), frozen, open("a", "b", "c")).feed)).toEqual(["a", "b", "c"]);
   });
 
+  it("refills from the bottom when she removes something, without moving the rest", () => {
+    const frozen = freezeOrder(queue(["a", "b", "c"]));
+    // She removed b; the fresh top list now includes the next best item, d.
+    const stable = applyFrozenOrder(queue(["d", "a", "c"], ["e"]), frozen, open("a", "c", "d", "e"));
+    expect(ids(stable.feed)).toEqual(["a", "c", "d"]);
+    expect(stable.pending.feed).toBe(0);
+    // Undo brings b back into its place and d steps out again.
+    const undone = applyFrozenOrder(queue(["a", "b", "c"], ["d"]), frozen, open("a", "b", "c", "d"));
+    expect(ids(undone.feed)).toEqual(["a", "b", "c"]);
+  });
+
   it("freezes the Newsletters list the same way", () => {
     const frozen = freezeOrder(queue([], [], ["n1", "n2"]));
     const stable = applyFrozenOrder(queue([], [], ["n3", "n2", "n1"]), frozen, open("n1", "n2", "n3"));
