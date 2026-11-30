@@ -431,6 +431,15 @@ export default function TodayPage() {
                     </Link>
                   )}
                 </SwipeRow>
+                {/* A visible way to remove a row on a phone: swiping alone wasn't discoverable. CSS shows it on touch screens only. */}
+                <button
+                  type="button"
+                  className="today-row-remove"
+                  aria-label={`Remove ${item.subject || "this item"} from Today`}
+                  onClick={() => markDone(item)}
+                >
+                  ×
+                </button>
                 {/* Mouse users get buttons instead of a swipe; CSS only shows them on hover-capable pointers. */}
                 <div className="today-row-actions">
                   <button type="button" onClick={() => toggleSave(item)}>
