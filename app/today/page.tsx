@@ -79,7 +79,6 @@ export default function TodayPage() {
   const [isLoading, setIsLoading] = useState(cached.items === null);
   const [error, setError] = useState<string | null>(null);
   const [frozen, setFrozen] = useState<FrozenOrder | null>(() => readFrozenOrder());
-  const [touched, setTouched] = useState(false);
   const [loadedOnce, setLoadedOnce] = useState(false);
   const [undo, setUndo] = useState<Undo | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -134,10 +133,12 @@ export default function TodayPage() {
     () => buildTodayQueue({ items, statusById, savedById, recommendedIds }),
     [items, statusById, savedById, recommendedIds]
   );
-  // Freeze the order once fresh data has loaded or she starts touching the
-  // page, whichever comes first (app/today/lib/stable-order.ts). Setting state
-  // during render is React's documented way to derive from changing data.
-  const canFreeze = !isLoading && items.length > 0 && (loadedOnce || touched);
+  // Freeze the order once fresh data has loaded (app/today/lib/stable-order.ts).
+  // Never from the cached copy painted at startup: that can be days old, and
+  // freezing it (as soon as she touched the screen) kept the old items on top
+  // and hid everything new behind the "N new" button. Setting state during
+  // render is React's documented way to derive from changing data.
+  const canFreeze = loadedOnce && items.length > 0;
   if (!frozen && canFreeze) {
     const next = freezeOrder(freshQueue);
     setFrozen(next);
@@ -161,7 +162,7 @@ export default function TodayPage() {
   const pendingCount = tab === "newsletters" ? queue.pending.newsletters : tab === "today" ? queue.pending.feed : 0;
   const ordered = useMemo(() => readingOrder(queue, tab), [queue, tab]);
   const sections: QueueSection[] =
-    tab === "saved" ? ["saved"] : tab === "newsletters" ? ["newsletters"] : ["continue", "feed", "more", "covered"];
+    tab === "saved" ? ["saved"] : tab === "newsletters" ? ["newsletters"] : ["feed", "continue", "more", "covered"];
 
   // Make the top of the queue readable offline.
   const orderedIds = ordered.map((i) => i.id).join(",");
@@ -342,13 +343,7 @@ export default function TodayPage() {
   };
 
   return (
-    <main
-      className="today-shell"
-      // Touching the page freezes its order, even if fresh data is still loading.
-      onPointerDown={() => {
-        if (!touched) setTouched(true);
-      }}
-    >
+    <main className="today-shell">
       <header className="today-header">
         <div>
           <h1 className="today-title">{TAB_TITLES[tab]}</h1>
@@ -362,6 +357,8 @@ export default function TodayPage() {
                   : tab === "newsletters"
                     ? `${ordered.length} unread`
                     : `${ordered.length} to read`}
+            {/* The list on screen is the copy from last time until the fresh one arrives. */}
+            {!isLoading && !loadedOnce && !error && " · Updating…"}
             {!isLoading && tab !== "saved" && ordered.length > 1 && (
               <>
                 {" · "}
@@ -460,8 +457,8 @@ export default function TodayPage() {
         }
         return (
           <section key={section} className={`today-section today-section-${section}`}>
-            {/* A single-list tab needs no heading; Today labels its feed only under "Continue reading". */}
-            {(section === "continue" || (section === "feed" && queue.continue.length > 0)) && (
+            {/* The feed needs no heading; "Continue reading" sits below it, labeled. */}
+            {section === "continue" && (
               <h2 className="today-section-title">
                 {SECTION_LABELS[section]} <span>{list.length}</span>
               </h2>
