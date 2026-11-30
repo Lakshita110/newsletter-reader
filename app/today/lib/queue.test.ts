@@ -5,8 +5,8 @@ import {
   MAX_STORIES_PER_SOURCE,
   MAX_UNPICKED_STORIES,
   readingOrder,
-  TODAY_NEWSLETTER_LIMIT,
-  TODAY_STORY_LIMIT,
+  TODAY_LIMIT,
+  TODAY_NEWSLETTER_SLOTS,
   importanceBoostHours,
   MAX_IMPORTANCE_BOOST_HOURS,
 } from "./queue";
@@ -146,7 +146,8 @@ describe("buildTodayQueue", () => {
 
   it("caps unpicked stories", () => {
     const stories = Array.from({ length: MAX_UNPICKED_STORIES + 5 }, (_, i) => item(`r${i}`, "rss", hoursAgo(i)));
-    expect(build(stories).feed).toHaveLength(MAX_UNPICKED_STORIES);
+    const q = build(stories);
+    expect([...q.feed, ...q.more]).toHaveLength(MAX_UNPICKED_STORIES);
   });
 
   it("folds unpicked stories a newsletter already covered, but never a ranker pick", () => {
@@ -166,11 +167,27 @@ describe("buildTodayQueue", () => {
 
 describe("keeping Today short", () => {
   it("shows the best stories up to the limit and folds the rest, out of the reading count", () => {
-    const stories = Array.from({ length: TODAY_STORY_LIMIT + 4 }, (_, i) => item(`s${i}`, "rss", hoursAgo(1)));
+    const stories = Array.from({ length: TODAY_LIMIT + 4 }, (_, i) => item(`s${i}`, "rss", hoursAgo(1)));
     const q = build(stories, { recommendedIds: stories.map((s) => s.id) });
-    expect(ids(q.feed)).toEqual(ids(stories.slice(0, TODAY_STORY_LIMIT)));
-    expect(ids(q.more)).toEqual(ids(stories.slice(TODAY_STORY_LIMIT)));
-    expect(readingOrder(q, "today")).toHaveLength(TODAY_STORY_LIMIT);
+    expect(ids(q.feed)).toEqual(ids(stories.slice(0, TODAY_LIMIT)));
+    expect(ids(q.more)).toEqual(ids(stories.slice(TODAY_LIMIT)));
+    expect(readingOrder(q, "today")).toHaveLength(TODAY_LIMIT);
+  });
+
+  it("is a top 10 mixing news and newsletters", () => {
+    const stories = Array.from({ length: 12 }, (_, i) => item(`s${i}`, "rss", hoursAgo(1 + i / 10)));
+    const letters = Array.from({ length: 6 }, (_, i) => item(`nl${i}`, "gmail", hoursAgo(2 + i)));
+    const q = build([...stories, ...letters], { recommendedIds: ids(stories) });
+    expect(q.feed).toHaveLength(TODAY_LIMIT);
+    expect(q.feed.filter((i) => i.sourceKind === "gmail")).toHaveLength(TODAY_NEWSLETTER_SLOTS);
+    expect(ids(q.more)).toEqual(ids(stories.slice(TODAY_LIMIT - TODAY_NEWSLETTER_SLOTS)));
+    expect(q.newsletters).toHaveLength(6);
+  });
+
+  it("lets newsletters fill the top 10 on a slow news day", () => {
+    const letters = Array.from({ length: 12 }, (_, i) => item(`nl${i}`, "gmail", hoursAgo(i + 1)));
+    const q = build([item("only-story", "rss", hoursAgo(0.5)), ...letters], { recommendedIds: ["only-story"] });
+    expect(ids(q.feed)).toEqual(["only-story", ...ids(letters.slice(0, TODAY_LIMIT - 1))]);
   });
 
   it("lets no single outlet take over the list", () => {
@@ -181,15 +198,6 @@ describe("keeping Today short", () => {
     const q = build([...nyt, other], { recommendedIds: [...ids(nyt), "ft"] });
     expect(ids(q.feed)).toEqual(["nyt0", "nyt1", "nyt2", "ft"].slice(0, MAX_STORIES_PER_SOURCE + 1));
     expect(ids(q.more)).toEqual(["nyt3", "nyt4"]);
-  });
-
-  it("weaves only the newest few newsletters into Today; all stay in Newsletters", () => {
-    const letters = Array.from({ length: TODAY_NEWSLETTER_LIMIT + 2 }, (_, i) =>
-      item(`nl${i}`, "gmail", hoursAgo(i + 1))
-    );
-    const q = build(letters);
-    expect(ids(q.feed)).toEqual(ids(letters.slice(0, TODAY_NEWSLETTER_LIMIT)));
-    expect(q.newsletters).toHaveLength(letters.length);
   });
 
   it("treats posts from newsletter-style RSS feeds as newsletters, not ranked news", () => {
