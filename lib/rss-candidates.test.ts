@@ -51,7 +51,9 @@ describe("buildRankingCandidates", () => {
         rssItem("other", "https://www.lennysnewsletter.com/p/another-post", hoursAgo(2)),
       ]),
     ]);
-    db.newsletterIssue.findMany.mockResolvedValue([{ webUrl: "https://www.lennysnewsletter.com/p/how-to-grow" }]);
+    db.newsletterIssue.findMany.mockResolvedValue([
+      { webUrl: "https://www.lennysnewsletter.com/p/how-to-grow", subject: "" },
+    ]);
 
     const { aiItems } = await buildRankingCandidates({ userId: "u1", now });
 
@@ -104,11 +106,35 @@ describe("long-form feeds", () => {
       rssItem("ni1", "https://netinterest.co/p/banks", hoursAgo(30)),
       rssItem("ni2", "https://netinterest.co/p/emailed", hoursAgo(50)),
     ]);
-    db.newsletterIssue.findMany.mockResolvedValue([{ webUrl: "https://netinterest.co/p/emailed" }]);
+    db.newsletterIssue.findMany.mockResolvedValue([{ webUrl: "https://netinterest.co/p/emailed", subject: "" }]);
 
     const feed = await getLongformRssFeed("u1", now);
 
     expect(db.rssItem.findMany).toHaveBeenCalledTimes(1);
     expect(feed.map((i) => [i.id, i.longform, i.publicationName])).toEqual([["rss:ni1", true, "Net Interest"]]);
+  });
+
+  it("also drops a post whose email copy links somewhere else, matching on the headline", async () => {
+    longform.add("iai");
+    const title = "Import AI 483: Google's self-healing datacenter";
+    db.userRssSubscription.findMany.mockResolvedValue([
+      {
+        rssSourceId: "iai",
+        category: "newsletter",
+        source: { id: "iai", name: "Import AI", rssUrl: "https://x/feed" },
+      },
+    ]);
+    db.rssItem.findMany.mockResolvedValue([
+      rssItem("i1", "https://importai.substack.com/p/import-ai-483", hoursAgo(2), title),
+      rssItem("i2", "https://importai.substack.com/p/import-ai-482", hoursAgo(170), "Import AI 482: older issue"),
+    ]);
+    // The email's "view online" link is an app redirect, not the post URL.
+    db.newsletterIssue.findMany.mockResolvedValue([
+      { webUrl: "https://substack.com/app-link/post?publication_id=1", subject: title },
+    ]);
+
+    const feed = await getLongformRssFeed("u1", now);
+
+    expect(feed.map((i) => i.id)).toEqual(["rss:i2"]);
   });
 });

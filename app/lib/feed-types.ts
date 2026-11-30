@@ -14,6 +14,8 @@ export type InboxItem = {
   imageUrl?: string;
   /** How many of her other sources run the same story (RSS only). */
   coverage?: number;
+  /** Other stories about the same news (another outlet's version); Today shows one. */
+  sameStoryIds?: string[];
   coveredBy?: { byId: string; publicationName: string; subject: string; matched: string[] };
   /** Estimated minutes to read (newsletters only, lib/read-time.ts). */
   readMinutes?: number;
