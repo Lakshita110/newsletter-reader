@@ -61,7 +61,7 @@ function subscribeHint(onChange: () => void) {
 export function SwipeHint() {
   const seen = useSyncExternalStore(subscribeHint, hintSeen, () => true);
   if (seen) return null;
-  return <p className="swipe-hint">Swipe left to dismiss, right to save.</p>;
+  return <p className="swipe-hint">Tap × or swipe left to remove, swipe right to save.</p>;
 }
 
 export function SwipeRow({
