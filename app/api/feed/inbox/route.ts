@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { buildRankingCandidates, getLongformRssFeed } from "@/lib/rss-candidates";
 import {
@@ -73,6 +73,11 @@ async function getRankedFeed(userId: string, recommendationCap: number | null) {
   };
 }
 
+/** Per-mailbox budget for fetching new issues on open. */
+const MAILBOX_SYNC_BUDGET_MS = 6000;
+/** Today never waits longer than this on mailbox syncs. */
+const MAILBOX_WAIT_MS = 12_000;
+
 /**
  * Pull any new newsletter mail into the DB, then serve from the DB. A sync
  * failure must not blank the inbox, but it is logged loudly rather than
@@ -81,7 +86,16 @@ async function getRankedFeed(userId: string, recommendationCap: number | null) {
 async function getNewsletterItems(userId: string) {
   // Each mailbox is throttled and isolated inside syncAllMailboxes; a failure
   // there is logged per mailbox and stored issues are still served.
-  await syncAllMailboxes(userId);
+  // Bounded like the feed refresh: with two mailboxes the syncs run back to
+  // back, and a slow Gmail could push the whole request past its time limit,
+  // leaving Today on its old cached copy. A sync still running when we stop
+  // waiting finishes after the response (after()); anything it doesn't get to
+  // is picked up on the next open, since stored issues are skipped.
+  const sync = syncAllMailboxes(userId, { timeBudgetMs: MAILBOX_SYNC_BUDGET_MS }).catch((error) =>
+    console.error("[feed] mailbox sync failed", error)
+  );
+  after(() => sync);
+  await Promise.race([sync, new Promise((resolve) => setTimeout(resolve, MAILBOX_WAIT_MS))]);
   return getStoredNewsletterFeed(userId);
 }
 

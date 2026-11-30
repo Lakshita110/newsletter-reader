@@ -122,7 +122,21 @@ describe("buildTodayQueue", () => {
     expect(ids(q.continue)).toEqual(["n-progress-old"]);
     expect(ids(q.newsletters)).toEqual(["n-new", "n-progress", "n-progress-old"]);
     expect(ids(q.saved)).toEqual(["n-saved"]);
-    expect(ids(readingOrder(q, "today"))).toEqual(["n-progress-old", "r-1", "n-new", "r-opened", "n-progress"]);
+    expect(ids(readingOrder(q, "today"))).toEqual(["r-1", "n-new", "r-opened", "n-progress", "n-progress-old"]);
+  });
+
+  it("never brings back an opened story once it has aged out of Today", () => {
+    // Stories leave the pool after a day; one she tapped (and read on the
+    // publisher's site) three days ago must not resurface at the top.
+    const q = build(
+      [item("r-new", "rss", hoursAgo(1)), item("r-old-opened", "rss", daysAgo(3), { isOverflow: true })],
+      {
+        statusById: { "r-old-opened": "in-progress" },
+        // The old story is no longer ranked, so it has no place in the feed.
+        recommendedIds: ["r-new"],
+      }
+    );
+    expect(ids(q.continue)).toEqual([]);
   });
 
   it("shows a ranked story even if it was marked overflow", () => {

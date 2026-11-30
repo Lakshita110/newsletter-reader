@@ -16,7 +16,8 @@ import type { TodayQueue } from "./queue";
  */
 export type FrozenOrder = { feed: string[]; newsletters: string[]; at: number };
 
-const STORAGE_KEY = "nr_today_frozen_order";
+// v2: orders saved by the old code could be frozen from a stale cached list.
+const STORAGE_KEY = "nr_today_frozen_order_v2";
 export const FROZEN_ORDER_MAX_AGE_MS = 3 * 60 * 60 * 1000;
 
 export function freezeOrder(queue: TodayQueue, now = Date.now()): FrozenOrder {

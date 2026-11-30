@@ -56,7 +56,8 @@ export function isNewsletter(item: InboxItem): boolean {
  * newest first, for when she has time to sit down and read.
  *
  * - Opened items stay in place until she marks them done or saves them. Only
- *   a half-read piece that has aged out of the feed shows in "Continue reading".
+ *   a half-read newsletter that has aged out of the feed shows in "Continue
+ *   reading", below the feed.
  * - Unpicked stories a newsletter already covered are folded, not dropped.
  * - Saved is its own tab and never auto-expires.
  */
@@ -141,7 +142,10 @@ export function buildTodayQueue({
   queue.more.sort(byEffectiveTime);
 
   const placed = new Set([...queue.feed, ...queue.more, ...queue.covered].map((item) => item.id));
-  queue.continue = inProgress.filter((item) => !placed.has(item.id));
+  // Only newsletters wait in "Continue reading". A story she opened went to
+  // the publisher's site and was read there; once it ages out of Today it
+  // shouldn't come back as days-old news.
+  queue.continue = inProgress.filter((item) => !placed.has(item.id) && isNewsletter(item));
   return queue;
 }
 
@@ -185,5 +189,5 @@ export function readingOrder(queue: TodayQueue, tab: "today" | "newsletters" | "
   if (tab === "saved") return queue.saved;
   if (tab === "newsletters") return queue.newsletters;
   // Folded "More stories" are left out: they don't count toward "N to read" or Mark all read.
-  return [...queue.continue, ...queue.feed];
+  return [...queue.feed, ...queue.continue];
 }
