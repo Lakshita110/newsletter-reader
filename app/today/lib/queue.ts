@@ -15,7 +15,7 @@ export type TodayQueue = Record<QueueSection, InboxItem[]>;
 
 /**
  * Unread newsletters this recent are mixed into Today's feed (newest
- * TODAY_NEWSLETTER_LIMIT of them). A week, not two days: Stratechery and The
+ * TODAY_NEWSLETTER_SLOTS of them). A week, not two days: Stratechery and The
  * Pragmatic Engineer skip days (holidays especially), and a two-day window
  * made her paid subscriptions vanish from Today while still unread.
  */
@@ -27,14 +27,18 @@ export const MAX_UNPICKED_STORIES = 12;
 /** How many stories are ordered by coverage (how many sources run them) before ranker order takes over. */
 export const TOP_STORIES_FIRST = 5;
 /**
- * Today is meant to be glanced at and finished. Past this many stories the
- * rest are folded under "More stories" (still one tap away, never dropped).
+ * Today is a top 10, glanced at and finished: news and newsletters together.
+ * Stories past it fold under "More stories" (one tap away, never dropped);
+ * newsletters past it wait in the Newsletters tab.
  */
-export const TODAY_STORY_LIMIT = 12;
+export const TODAY_LIMIT = 10;
 /** No single outlet (a busy NYT or TechCrunch feed) takes more than this many of Today's stories. */
 export const MAX_STORIES_PER_SOURCE = 3;
-/** Newest newsletters woven into Today; the rest wait in the Newsletters tab. */
-export const TODAY_NEWSLETTER_LIMIT = 6;
+/**
+ * Newsletter slots in the top 10, so news always gets most of it. On a slow
+ * news day stories leave room unused, and more newsletters fill it.
+ */
+export const TODAY_NEWSLETTER_SLOTS = 4;
 
 /** Email newsletters and posts from newsletter-style RSS feeds are read the same way. */
 export function isNewsletter(item: InboxItem): boolean {
@@ -44,13 +48,13 @@ export function isNewsletter(item: InboxItem): boolean {
 /**
  * Build the two reading views from one pass over her items.
  *
- * Today ("feed") is one list to glance at: the day's best stories and the
- * last week's unread newsletters, newest first, with important stories
+ * Today ("feed") is one top-10 list to glance at: the day's best stories and
+ * the last week's newest unread newsletters, newest first, with important stories
  * allowed to rise a few hours (importanceBoostHours). Which stories make it
  * in is decided by importance: the most widely covered and the ranker's
- * picks, at most TODAY_STORY_LIMIT and MAX_STORIES_PER_SOURCE per outlet;
- * the rest fold under "More stories". Only the newest few newsletters are
- * shown; every newsletter stays in the Newsletters tab.
+ * picks, with MAX_STORIES_PER_SOURCE per outlet; the rest fold under "More
+ * stories". Up to TODAY_NEWSLETTER_SLOTS of the ten go to newsletters; every
+ * newsletter stays in the Newsletters tab.
  *
  * Newsletters is the long-form view: every unfinished issue from the last month,
  * newest first, for when she has time to sit down and read.
@@ -118,12 +122,15 @@ export function buildTodayQueue({
     else stories.push(item);
   }
 
-  // Cap the visible list: best stories first, a few per outlet, the rest folded.
+  // The top 10: up to TODAY_NEWSLETTER_SLOTS of the newest newsletters, the
+  // best stories in the rest (a few per outlet), the remaining stories folded.
+  const recentNewsletters = queue.newsletters.filter((item) => time(item) >= feedCutoff);
+  const storyLimit = TODAY_LIMIT - Math.min(recentNewsletters.length, TODAY_NEWSLETTER_SLOTS);
   const shown: InboxItem[] = [];
   const perSource = new Map<string, number>();
   for (const item of stories) {
     const used = perSource.get(item.publicationKey) ?? 0;
-    if (shown.length < TODAY_STORY_LIMIT && used < MAX_STORIES_PER_SOURCE) {
+    if (shown.length < storyLimit && used < MAX_STORIES_PER_SOURCE) {
       shown.push(item);
       perSource.set(item.publicationKey, used + 1);
     } else {
@@ -131,14 +138,12 @@ export function buildTodayQueue({
     }
   }
 
-  const recentNewsletters = queue.newsletters
-    .filter((item) => time(item) >= feedCutoff)
-    .slice(0, TODAY_NEWSLETTER_LIMIT);
+  const shownNewsletters = recentNewsletters.slice(0, TODAY_LIMIT - shown.length);
   // Mostly chronological: newest first, with important stories allowed to
   // rise a few hours ahead of their publish time (see importanceBoostHours).
   const effective = (item: InboxItem) => time(item) + importanceBoostHours(item, rank.get(item.id)) * 3_600_000;
   const byEffectiveTime = (a: InboxItem, b: InboxItem) => effective(b) - effective(a);
-  queue.feed = [...shown, ...recentNewsletters].sort(byEffectiveTime);
+  queue.feed = [...shown, ...shownNewsletters].sort(byEffectiveTime);
   queue.more.sort(byEffectiveTime);
 
   const placed = new Set([...queue.feed, ...queue.more, ...queue.covered].map((item) => item.id));

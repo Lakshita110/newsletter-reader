@@ -51,7 +51,8 @@ export default function RankingSection() {
     <section className="settings-card">
       <h2 className="settings-card-title">What to pick for you</h2>
       <p className="settings-note">
-        Newsletters always come first. This steers which news stories are picked after them.
+        Tell it what news you want in your top 10. It also learns as you go: stories you open count as interest, and
+        ones you swipe away or mark done without opening count against similar ones.
       </p>
       <textarea
         value={prompt}
