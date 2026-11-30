@@ -37,6 +37,20 @@ function contentWords(text: string): Set<string> {
   return out;
 }
 
+/**
+ * Capitalized content words anywhere in headline + teaser: names in practice
+ * ("Nvidia", "Huang", "Washington"), including ones extractEntities misses
+ * because they sit in the teaser or after a possessive ("Nvidia's Huang").
+ */
+function capitalWords(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const raw of text.match(/\b[A-Z][a-zA-Z]{3,}/g) ?? []) {
+    const word = raw.toLowerCase();
+    if (!STOP.has(word)) out.add(word.replace(/(ing|ed|es|s)$/, ""));
+  }
+  return out;
+}
+
 type StoryInput = { id: string; sourceName: string; title: string; snippet?: string | null };
 
 function overlap(a: Set<string>, b: Set<string>): number {
@@ -45,24 +59,40 @@ function overlap(a: Set<string>, b: Set<string>): number {
   return n;
 }
 
-/** For each story id, the number of *other* sources carrying a matching story. */
-export function countSourceCoverage(stories: StoryInput[]): Map<string, number> {
+/**
+ * For each story id, the ids of other stories that match it (same story from
+ * a different source). Today shows one of each group; see app/today/lib/queue.
+ */
+export function findSameStories(stories: StoryInput[], { loose = false } = {}): Map<string, string[]> {
   const prepared = stories.map((s) => ({
     ...s,
     source: s.sourceName.trim().toLowerCase(),
     names: new Set(extractEntities(s.title).map((e) => e.toLowerCase())),
     words: contentWords(`${s.title} ${(s.snippet ?? "").slice(0, 200)}`),
+    capitals: loose ? capitalWords(`${s.title} ${(s.snippet ?? "").slice(0, 200)}`) : new Set<string>(),
   }));
-  const coverage = new Map<string, number>();
+  const same = new Map<string, string[]>();
   for (const story of prepared) {
-    const sources = new Set<string>();
+    const ids: string[] = [];
     for (const other of prepared) {
-      if (other.source === story.source || sources.has(other.source)) continue;
-      if (overlap(story.names, other.names) >= 2 || overlap(story.words, other.words) >= 3) {
-        sources.add(other.source);
-      }
+      if (other.id === story.id || other.source === story.source) continue;
+      const strict = overlap(story.names, other.names) >= 2 || overlap(story.words, other.words) >= 3;
+      // Loose (used to show one version per story, not for coverage counts):
+      // two shared names anywhere also match, e.g. FT's "Nvidia's Huang heads
+      // to Washington" and NYT's "Jensen Huang in the Hot Seat ... Nvidia's".
+      if (strict || (loose && overlap(story.capitals, other.capitals) >= 2)) ids.push(other.id);
     }
-    coverage.set(story.id, sources.size);
+    same.set(story.id, ids);
+  }
+  return same;
+}
+
+/** For each story id, the number of *other* sources carrying a matching story. */
+export function countSourceCoverage(stories: StoryInput[]): Map<string, number> {
+  const bySource = new Map(stories.map((s) => [s.id, s.sourceName.trim().toLowerCase()]));
+  const coverage = new Map<string, number>();
+  for (const [id, others] of findSameStories(stories)) {
+    coverage.set(id, new Set(others.map((other) => bySource.get(other))).size);
   }
   return coverage;
 }

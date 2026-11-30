@@ -109,11 +109,15 @@ export function buildTodayQueue({
   // The ranker's picks are always shown, even if a newsletter touched on the
   // same news. Only unpicked extras get folded.
   const lead = [...picked, ...extras.filter((item) => !item.coveredBy)];
-  const top = lead
+  // The most widely covered stories lead, but one version of each: three
+  // outlets on the same news count once (the best-ranked version wins).
+  const top: InboxItem[] = [];
+  for (const { item } of lead
     .map((item, order) => ({ item, order }))
-    .sort((a, b) => (b.item.coverage ?? 0) - (a.item.coverage ?? 0) || a.order - b.order)
-    .slice(0, TOP_STORIES_FIRST)
-    .map(({ item }) => item);
+    .sort((a, b) => (b.item.coverage ?? 0) - (a.item.coverage ?? 0) || a.order - b.order)) {
+    if (top.length >= TOP_STORIES_FIRST) break;
+    if (!isSameStoryAsAny(item, top)) top.push(item);
+  }
   const topIds = new Set(top.map((item) => item.id));
   const stories = [...top, ...picked.filter((item) => !topIds.has(item.id))];
   for (const item of extras) {
@@ -130,7 +134,8 @@ export function buildTodayQueue({
   const perSource = new Map<string, number>();
   for (const item of stories) {
     const used = perSource.get(item.publicationKey) ?? 0;
-    if (shown.length < storyLimit && used < MAX_STORIES_PER_SOURCE) {
+    // Another outlet's version of a story already shown goes to "More stories".
+    if (shown.length < storyLimit && used < MAX_STORIES_PER_SOURCE && !isSameStoryAsAny(item, shown)) {
       shown.push(item);
       perSource.set(item.publicationKey, used + 1);
     } else {
@@ -152,6 +157,13 @@ export function buildTodayQueue({
   // shouldn't come back as days-old news.
   queue.continue = inProgress.filter((item) => !placed.has(item.id) && isNewsletter(item));
   return queue;
+}
+
+/** True when `item` is another outlet's version of one of `shown` (lib/story-buzz). */
+function isSameStoryAsAny(item: InboxItem, shown: InboxItem[]): boolean {
+  const same = item.sameStoryIds;
+  if (!same || same.length === 0) return false;
+  return shown.some((other) => same.includes(other.id));
 }
 
 /** Not finished and not saved (counting duplicate copies): still belongs in Today/Newsletters. */

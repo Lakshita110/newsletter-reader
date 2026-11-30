@@ -139,6 +139,21 @@ describe("buildTodayQueue", () => {
     expect(ids(q.continue)).toEqual([]);
   });
 
+  it("shows one version of each story; other outlets' versions fold into More stories", () => {
+    const same = (id: string, others: string[]) => item(id, "rss", hoursAgo(1), { coverage: 2, sameStoryIds: others });
+    const q = build(
+      [
+        same("wsj-huang", ["nyt-huang", "ft-huang"]),
+        same("nyt-huang", ["wsj-huang", "ft-huang"]),
+        same("ft-huang", ["wsj-huang", "nyt-huang"]),
+        item("spain", "rss", hoursAgo(2)),
+      ],
+      { recommendedIds: ["nyt-huang", "wsj-huang", "ft-huang", "spain"] }
+    );
+    expect(ids(q.feed)).toEqual(["nyt-huang", "spain"]);
+    expect(ids(q.more).sort()).toEqual(["ft-huang", "wsj-huang"]);
+  });
+
   it("shows a ranked story even if it was marked overflow", () => {
     const q = build([item("ov", "rss", daysAgo(0), { isOverflow: true })], { recommendedIds: ["ov"] });
     expect(ids(q.feed)).toEqual(["ov"]);

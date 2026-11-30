@@ -1,7 +1,7 @@
 import { longformSourceIds } from "@/lib/longform";
 import { prisma } from "@/lib/prisma";
 import { normalizeRssCategory } from "@/lib/rss-categories";
-import { countSourceCoverage } from "@/lib/story-buzz";
+import { countSourceCoverage, findSameStories } from "@/lib/story-buzz";
 import {
   buildRssArticleDedupKey,
   dedupeByArticleKey,
@@ -30,6 +30,8 @@ export type FeedItem = {
   imageUrl?: string;
   /** How many of her other sources run the same story (RSS only, lib/story-buzz.ts). */
   coverage?: number;
+  /** Other stories in the pool about the same news, from other sources (lib/story-buzz). */
+  sameStoryIds?: string[];
   /** Set when a recent newsletter already covered this story (see lib/coverage.ts). */
   coveredBy?: { byId: string; publicationName: string; subject: string; matched: string[] };
   /** Estimated minutes to read (newsletters only, lib/read-time.ts). */
@@ -202,21 +204,26 @@ export async function buildRankingCandidates(params: {
   // that also arrives through its RSS feed must not show up twice: keep the
   // email copy, which has the full (including paid) post.
   const unreadCandidates = allCandidates.filter(
-    (candidate) => !readIdSet.has(candidate.feedItem.id) && !newsletterKeys.has(candidate.dedupKey)
+    (candidate) =>
+      !readIdSet.has(candidate.feedItem.id) &&
+      !newsletterKeys.has(candidate.dedupKey) &&
+      !newsletterKeys.has(headlineKey(candidate.item.title))
   );
   const dedupedCandidates = dedupeByArticleKey(unreadCandidates, (candidate) => candidate.sortTimeMs);
   const sortedFallback = [...dedupedCandidates].sort((a, b) => b.sortTimeMs - a.sortTimeMs);
 
-  const coverage = countSourceCoverage(
-    sortedFallback.map((c) => ({
-      id: c.feedItem.id,
-      sourceName: c.sourceName,
-      title: c.item.title,
-      snippet: c.item.snippet,
-    }))
-  );
+  const storyInputs = sortedFallback.map((c) => ({
+    id: c.feedItem.id,
+    sourceName: c.sourceName,
+    title: c.item.title,
+    snippet: c.item.snippet,
+  }));
+  const coverage = countSourceCoverage(storyInputs);
+  const sameStories = findSameStories(storyInputs, { loose: true });
   for (const candidate of sortedFallback) {
     candidate.feedItem.coverage = coverage.get(candidate.feedItem.id) ?? 0;
+    const same = sameStories.get(candidate.feedItem.id) ?? [];
+    if (same.length > 0) candidate.feedItem.sameStoryIds = same;
   }
   const aiItems: AiRankItem[] = sortedFallback.map((candidate) => ({
     id: candidate.feedItem.id,
@@ -236,16 +243,33 @@ export async function buildRankingCandidates(params: {
 /** Newsletter issues this recent are checked for RSS duplicates of the same post. */
 const NEWSLETTER_DEDUP_DAYS = 7;
 
+/**
+ * Key for matching a post to its email copy by headline. The web link alone
+ * missed some (Import AI showed twice): the link found in an email can be a
+ * tracking or app redirect that never equals the feed's link.
+ */
+export function headlineKey(title: string): string {
+  return `title:${title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()}`;
+}
+
 async function newsletterDedupKeys(userId: string, now: Date): Promise<Set<string>> {
   const issues = await prisma.newsletterIssue.findMany({
     where: {
       userId,
       receivedAt: { gte: new Date(now.getTime() - NEWSLETTER_DEDUP_DAYS * 86_400_000) },
-      webUrl: { not: null },
     },
-    select: { webUrl: true },
+    select: { webUrl: true, subject: true },
   });
-  return new Set(issues.map((issue) => buildRssArticleDedupKey({ externalUrl: issue.webUrl })));
+  const keys = new Set<string>();
+  for (const issue of issues) {
+    if (issue.webUrl) keys.add(buildRssArticleDedupKey({ externalUrl: issue.webUrl }));
+    // A short or generic subject ("Weekly update") could match an unrelated post.
+    if (issue.subject.length >= 20) keys.add(headlineKey(issue.subject));
+  }
+  return keys;
 }
 
 /** Long-form RSS posts stay this long, like email newsletters in the Newsletters tab. */
@@ -279,7 +303,7 @@ export async function getLongformRssFeed(userId: string, now = new Date()): Prom
     });
     for (const row of rows) {
       const key = buildRssArticleDedupKey({ externalUrl: row.link, title: row.title, snippet: row.snippet ?? "" });
-      if (emailCopies.has(key)) continue;
+      if (emailCopies.has(key) || emailCopies.has(headlineKey(row.title))) continue;
       items.push({ ...toFeedItem(row, sub.source, sub.category), longform: true });
     }
   }

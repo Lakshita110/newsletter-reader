@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countSourceCoverage } from "./story-buzz";
+import { countSourceCoverage, findSameStories } from "./story-buzz";
 
 const story = (id: string, sourceName: string, title: string, snippet = "") => ({ id, sourceName, title, snippet });
 
@@ -32,5 +32,41 @@ describe("countSourceCoverage", () => {
       story("b", "FT", "Stocks tumble again as bond yields jump further"),
     ]);
     expect(counts.get("a")).toBe(0);
+  });
+});
+
+describe("findSameStories", () => {
+  it("links three outlets' takes on the same news, not an unrelated story", () => {
+    const same = findSameStories(
+      [
+        {
+          id: "wsj",
+          sourceName: "WSJ Tech",
+          title: "How Congress May Soon Reshape the AI Landscape",
+          snippet: "Plus, a more muted Nvidia GTC this week as Jensen Huang prepares to brief lawmakers",
+        },
+        {
+          id: "nyt",
+          sourceName: "NYT DealBook",
+          title: "Jensen Huang in the Hot Seat",
+          snippet: "Nvidia's newly reinstated chief executive is set to testify on Capitol Hill this week",
+        },
+        {
+          id: "ft",
+          sourceName: "Financial Times",
+          title: "Nvidia's Huang heads to Washington facing tough questions",
+          snippet: "",
+        },
+        {
+          id: "vox",
+          sourceName: "Vox",
+          title: "The new Christian left could be good for conservatives, too",
+          snippet: "",
+        },
+      ],
+      { loose: true }
+    );
+    expect(same.get("nyt")?.sort()).toEqual(["ft", "wsj"]);
+    expect(same.get("vox")).toEqual([]);
   });
 });
