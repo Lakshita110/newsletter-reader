@@ -87,7 +87,9 @@ describe("buildTodayQueue", () => {
   });
 
   it("caps the boost and never boosts newsletters", () => {
-    expect(importanceBoostHours(item("s", "rss", hoursAgo(1), { coverage: 9 }), 0)).toBe(MAX_IMPORTANCE_BOOST_HOURS);
+    expect(importanceBoostHours(item("s", "rss", hoursAgo(1), { coverage: 9 }), 0)).toBe(8);
+    const onHerInterests = item("AI agents on GPUs", "rss", hoursAgo(1), { coverage: 9 });
+    expect(importanceBoostHours(onHerInterests, 0)).toBe(MAX_IMPORTANCE_BOOST_HOURS);
     expect(importanceBoostHours(item("s", "rss", hoursAgo(1)), 7)).toBe(1);
     expect(importanceBoostHours(item("s", "rss", hoursAgo(1)), undefined)).toBe(0);
     expect(importanceBoostHours(item("n", "gmail", hoursAgo(1), { coverage: 9 }), 0)).toBe(0);
@@ -157,6 +159,17 @@ describe("buildTodayQueue", () => {
   it("shows a ranked story even if it was marked overflow", () => {
     const q = build([item("ov", "rss", daysAgo(0), { isOverflow: true })], { recommendedIds: ["ov"] });
     expect(ids(q.feed)).toEqual(["ov"]);
+  });
+
+  it("lifts stories on her interests and prefers them for the spare places", () => {
+    const q = build([
+      item("Celebrity wedding photos", "rss", hoursAgo(1)),
+      item("How Databricks agents read your files", "rss", hoursAgo(3)),
+      item("Local weather", "rss", hoursAgo(2)),
+    ]);
+    // Two of her topics (ML infrastructure, agents & files): +3h, so it moves
+    // ahead of fresher general news.
+    expect(ids(q.feed)[0]).toBe("How Databricks agents read your files");
   });
 
   it("caps unpicked stories", () => {

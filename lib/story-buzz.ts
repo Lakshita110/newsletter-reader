@@ -53,6 +53,12 @@ function capitalWords(text: string): Set<string> {
 
 type StoryInput = { id: string; sourceName: string; title: string; snippet?: string | null };
 
+function jaccard(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  const shared = overlap(a, b);
+  return shared / (a.size + b.size - shared);
+}
+
 function overlap(a: Set<string>, b: Set<string>): number {
   let n = 0;
   for (const x of a) if (b.has(x)) n++;
@@ -69,13 +75,21 @@ export function findSameStories(stories: StoryInput[], { loose = false } = {}): 
     source: s.sourceName.trim().toLowerCase(),
     names: new Set(extractEntities(s.title).map((e) => e.toLowerCase())),
     words: contentWords(`${s.title} ${(s.snippet ?? "").slice(0, 200)}`),
+    titleWords: contentWords(s.title),
     capitals: loose ? capitalWords(`${s.title} ${(s.snippet ?? "").slice(0, 200)}`) : new Set<string>(),
   }));
   const same = new Map<string, string[]>();
   for (const story of prepared) {
     const ids: string[] = [];
     for (const other of prepared) {
-      if (other.id === story.id || other.source === story.source) continue;
+      if (other.id === story.id) continue;
+      if (other.source === story.source) {
+        // One outlet re-running a story under a tweaked headline (a live
+        // blog's updates, a rewrite) is the same story too, but only in
+        // loose mode, and only when the headlines nearly match.
+        if (loose && jaccard(story.titleWords, other.titleWords) >= 0.6) ids.push(other.id);
+        continue;
+      }
       const strict = overlap(story.names, other.names) >= 2 || overlap(story.words, other.words) >= 3;
       // Loose (used to show one version per story, not for coverage counts):
       // two shared names anywhere also match, e.g. FT's "Nvidia's Huang heads

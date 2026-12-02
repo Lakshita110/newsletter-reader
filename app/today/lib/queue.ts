@@ -1,4 +1,5 @@
 import type { FeedReadStatus, InboxItem } from "@/app/lib/feed-types";
+import { matchInterests } from "@/lib/interests";
 
 export type QueueSection = "continue" | "feed" | "more" | "covered" | "newsletters" | "saved";
 
@@ -105,7 +106,9 @@ export function buildTodayQueue({
   }
 
   picked.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
-  const extras = unpicked.slice(0, MAX_UNPICKED_STORIES);
+  // Stories the ranker didn't pick: ones on her interests first, then newest.
+  // The sort is stable, so ties keep newest-first order.
+  const extras = [...unpicked].sort((a, b) => interestCount(b) - interestCount(a)).slice(0, MAX_UNPICKED_STORIES);
   // The ranker's picks are always shown, even if a newsletter touched on the
   // same news. Only unpicked extras get folded.
   const lead = [...picked, ...extras.filter((item) => !item.coveredBy)];
@@ -185,20 +188,29 @@ function statusOf(ids: string[], statusById: Record<string, FeedReadStatus>): Fe
 }
 
 /** Most hours an important story can be moved ahead of its publish time. */
-export const MAX_IMPORTANCE_BOOST_HOURS = 8;
+export const MAX_IMPORTANCE_BOOST_HOURS = 10;
 
 /**
  * How many hours earlier than its real time a story is treated as, so Today
  * reads newest-first but big news isn't buried under minor fresh items.
  * Coverage (how many of her sources run it) counts most: +2h per extra
  * source, up to 3. The ranker's top 5 picks get +2h, the rest of its top 12
- * +1h. Newsletters are purely chronological.
+ * +1h, and stories on her interests +2h or +3h. Newsletters are purely
+ * chronological.
  */
 export function importanceBoostHours(item: InboxItem, rankIndex: number | undefined): number {
   if (isNewsletter(item)) return 0;
   const coverage = Math.min(item.coverage ?? 0, 3) * 2;
   const ranked = rankIndex === undefined ? 0 : rankIndex < 5 ? 2 : rankIndex < 12 ? 1 : 0;
-  return Math.min(coverage + ranked, MAX_IMPORTANCE_BOOST_HOURS);
+  // Her interests (lib/interests): +2h for one matching topic, +3h for more.
+  const topics = interestCount(item);
+  const interest = topics === 0 ? 0 : topics === 1 ? 2 : 3;
+  return Math.min(coverage + ranked + interest, MAX_IMPORTANCE_BOOST_HOURS);
+}
+
+/** How many of her interest topics a story matches (headline + teaser). */
+export function interestCount(item: InboxItem): number {
+  return matchInterests(`${item.subject} ${item.snippet ?? ""}`).length;
 }
 
 /** Reading order used for "Done → next" inside the reader, per tab. */
