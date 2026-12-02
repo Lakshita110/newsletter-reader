@@ -69,4 +69,17 @@ describe("findSameStories", () => {
     expect(same.get("nyt")?.sort()).toEqual(["ft", "wsj"]);
     expect(same.get("vox")).toEqual([]);
   });
+
+  it("treats one outlet's near-identical headlines as one story, but not its other stories", () => {
+    const same = findSameStories(
+      [
+        { id: "a", sourceName: "NYT", title: "Fed holds interest rates steady as inflation cools" },
+        { id: "b", sourceName: "NYT", title: "Fed holds interest rates steady, inflation cools further" },
+        { id: "c", sourceName: "NYT", title: "Fed chair faces questions on housing" },
+      ],
+      { loose: true }
+    );
+    expect(same.get("a")).toEqual(["b"]);
+    expect(same.get("c")).toEqual([]);
+  });
 });

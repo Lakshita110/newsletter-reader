@@ -1,5 +1,6 @@
 import { SMART_MODEL_CHAIN, openRouterChat } from "@/lib/openrouter";
 import type { ReadingSignals } from "@/lib/reading-signals";
+import { interestsPromptLine, matchInterests } from "@/lib/interests";
 
 type RankItemInput = {
   id: string;
@@ -192,6 +193,12 @@ export function withMaxTokens(cap: number): number {
  * "more like this" we have; a swipe away without opening is a "not for me".
  * Exported for tests.
  */
+/** "topics=AI & LLMs; Agents & files" when a candidate matches her interests (lib/interests). */
+function topicsLine(item: { title: string; snippet?: string | null }): string | null {
+  const topics = matchInterests(`${item.title} ${item.snippet ?? ""}`);
+  return topics.length > 0 ? `topics=${topics.join("; ")}` : null;
+}
+
 export function signalsSection(signals: ReadingSignals | undefined): string {
   if (!signals) return "";
   const lines: string[] = [];
@@ -254,6 +261,7 @@ export async function rankItemsForDailyCap(req: RankRequest): Promise<RankResult
       return [
         `${index + 1}. id=${item.id}`,
         `coverage=${item.coverage ?? 0}`,
+        topicsLine(item),
         `source=${item.sourceName?.trim() || "unknown"}`,
         `title=${item.title}`,
         `author=${item.author ?? "unknown"}`,
@@ -300,6 +308,7 @@ ${profileNotes}
 ${signalsSection(req.signals)}
 Interest guidance:
 ${interestGuidance}
+${interestsPromptLine()} Prefer substantive pieces on these over generic news of similar weight; never drop the day's major news for them.
 
 Big news:
 coverage=N means N of her other sources are running the same story today. A high count marks the day's major news (a market sell-off, a war or alliance development, a major policy move). The most widely covered stories belong near the top even when their headlines look routine. Pick only the single best version of each story; never pick two items about the same event.
