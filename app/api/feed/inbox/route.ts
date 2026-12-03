@@ -12,7 +12,7 @@ import { publicationNameFor } from "@/lib/newsletter-sync-helpers";
 import { findCoverage, htmlToPlainText, type CoverageSource } from "@/lib/coverage";
 import type { FeedItem } from "@/lib/rss-candidates";
 import { getSessionUser } from "@/lib/session-user";
-import { getLatestRankedIds, selectRankedIds } from "@/lib/rank-snapshot";
+import { getLatestRankedIds, selectRankedIds, unseenByRanker } from "@/lib/rank-snapshot";
 import { modelLabel } from "@/lib/openrouter";
 import { syncRssSource } from "@/lib/rss";
 
@@ -57,11 +57,15 @@ async function getRankedFeed(userId: string, recommendationCap: number | null) {
     }
   }
 
+  // News that arrived since the last ranking run stays visible; Today decides
+  // which of it makes the top 10 (coverage, her interests, recency).
+  const unseen = unseenByRanker(sortedFallback, rankedAt ? new Date(rankedAt) : null);
   for (const candidate of sortedFallback) {
     // Newsletters are in the ranking pool too, but they are never hidden as
     // "overflow": she subscribed to every one of them. Ranking only orders them.
     if (candidate.feedItem.sourceKind === "gmail") continue;
-    candidate.feedItem.isOverflow = !selectedIds.has(candidate.feedItem.id);
+    const id = candidate.feedItem.id;
+    candidate.feedItem.isOverflow = !selectedIds.has(id) && !unseen.has(id);
   }
 
   return {
@@ -99,8 +103,8 @@ async function getNewsletterItems(userId: string) {
   return getStoredNewsletterFeed(userId);
 }
 
-/** Feeds older than this are re-fetched when Today opens. */
-const RSS_STALE_MS = 30 * 60 * 1000;
+/** Feeds older than this are re-fetched when Today opens. Short, so breaking news shows up within minutes. */
+const RSS_STALE_MS = 10 * 60 * 1000;
 /** Today never waits longer than this on slow feeds; they finish in the background of the next open. */
 const RSS_REFRESH_BUDGET_MS = 6000;
 

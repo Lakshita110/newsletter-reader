@@ -9,6 +9,7 @@ import {
   TODAY_NEWSLETTER_SLOTS,
   importanceBoostHours,
   MAX_IMPORTANCE_BOOST_HOURS,
+  MAJOR_NEWS_COVERAGE,
 } from "./queue";
 
 const now = new Date("2026-11-16T12:00:00Z");
@@ -246,5 +247,19 @@ describe("keeping Today short", () => {
     );
     expect(ids(q.feed)).toEqual([]);
     expect(ids(q.saved)).toEqual(["kept-2"]);
+  });
+
+  it("keeps a breaking story several outlets carry ahead of a burst of on-interest posts", () => {
+    const aiPosts = Array.from({ length: MAX_UNPICKED_STORIES + 3 }, (_, i) =>
+      item(`ai-${i}`, "rss", hoursAgo(1), { subject: `New LLM agents release ${i}` })
+    );
+    const hormuz = item("hormuz", "rss", hoursAgo(2), {
+      subject: "Iran Is Hitting Ships and U.S. Drones as Hormuz Fighting Escalates",
+      coverage: MAJOR_NEWS_COVERAGE,
+    });
+    const q = build([...aiPosts, hormuz]);
+    // It's the most covered story, so it leads the top stories and is in Today's ten.
+    expect(ids(q.feed)).toContain("hormuz");
+    expect(ids(q.feed).slice(0, 3)).toContain("hormuz");
   });
 });

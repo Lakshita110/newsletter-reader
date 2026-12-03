@@ -109,6 +109,23 @@ export function selectRankedIds(
   return selected;
 }
 
+/**
+ * Stories stored after the last ranking run. The ranker never saw them, so
+ * "not in its picks" says nothing about them: they must not be hidden as
+ * overflow. Without this, news that broke after a cron run (the gaps are up
+ * to 12 hours) was missing from Today until the next run. Uses createdAt (when
+ * we stored the item), not publishedAt, because a feed can publish an item
+ * with an earlier timestamp than the moment we first fetched it.
+ */
+export function unseenByRanker(candidates: RankingCandidate[], rankedAt: Date | null): Set<string> {
+  if (!rankedAt) return new Set();
+  return new Set(
+    candidates
+      .filter((candidate) => candidate.item.createdAt.getTime() > rankedAt.getTime())
+      .map((candidate) => candidate.feedItem.id)
+  );
+}
+
 export function deterministicFallbackIds(sortedFallback: RankingCandidate[], cap: number): string[] {
   return sortedFallback.slice(0, cap).map((candidate) => candidate.feedItem.id);
 }
