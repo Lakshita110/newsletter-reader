@@ -12,14 +12,14 @@ import { TODAY_LIMIT, type TodayQueue } from "./queue";
  * gets re-ranked later waits behind a "N new" button, and Refresh applies it.
  *
  * The frozen order lives in sessionStorage so a trip into the reader and back
- * doesn't reshuffle either. It expires after a few hours, so the next
- * morning starts fresh.
+ * doesn't reshuffle either. It expires after an hour, so a big story that
+ * broke while she had the app open is in place the next time she comes back.
  */
 export type FrozenOrder = { feed: string[]; newsletters: string[]; at: number };
 
 // v2: orders saved by the old code could be frozen from a stale cached list.
 const STORAGE_KEY = "nr_today_frozen_order_v2";
-export const FROZEN_ORDER_MAX_AGE_MS = 3 * 60 * 60 * 1000;
+export const FROZEN_ORDER_MAX_AGE_MS = 60 * 60 * 1000;
 
 export function freezeOrder(queue: TodayQueue, now = Date.now()): FrozenOrder {
   return { feed: queue.feed.map((i) => i.id), newsletters: queue.newsletters.map((i) => i.id), at: now };

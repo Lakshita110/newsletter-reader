@@ -6,7 +6,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: { userRssDailyRankSnapshot: { findFirst } },
 }));
 
-const { getLatestRankedIds, selectRankedIds } = await import("./rank-snapshot");
+const { getLatestRankedIds, selectRankedIds, unseenByRanker } = await import("./rank-snapshot");
 
 function candidate(id: string): RankingCandidate {
   return {
@@ -98,5 +98,22 @@ describe("selectRankedIds", () => {
   it("does not backfill by default", () => {
     const pool = [candidate("rss:a"), candidate("rss:b")];
     expect(selectRankedIds(["rss:a"], pool, 3)).toEqual(["rss:a"]);
+  });
+});
+
+describe("unseenByRanker", () => {
+  const stored = (id: string, at: string) => {
+    const c = candidate(id);
+    c.item.createdAt = new Date(at);
+    return c;
+  };
+
+  it("flags stories stored after the last ranking run, so breaking news isn't hidden until the next one", () => {
+    const pool = [stored("rss:morning", "2026-12-02T09:00:00Z"), stored("rss:hormuz", "2026-12-03T02:30:00Z")];
+    expect([...unseenByRanker(pool, new Date("2026-12-02T22:00:00Z"))]).toEqual(["rss:hormuz"]);
+  });
+
+  it("flags nothing when there has never been a ranking (newest-first applies then)", () => {
+    expect(unseenByRanker([stored("rss:a", "2026-12-03T02:30:00Z")], null).size).toBe(0);
   });
 });

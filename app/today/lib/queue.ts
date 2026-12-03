@@ -106,9 +106,14 @@ export function buildTodayQueue({
   }
 
   picked.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
-  // Stories the ranker didn't pick: ones on her interests first, then newest.
-  // The sort is stable, so ties keep newest-first order.
-  const extras = [...unpicked].sort((a, b) => interestCount(b) - interestCount(a)).slice(0, MAX_UNPICKED_STORIES);
+  // Stories the ranker didn't pick (or hasn't seen yet): the day's big news
+  // first, then ones on her interests, then newest. Big news has to come
+  // before interests: otherwise a burst of AI posts filled the 12 places and a
+  // breaking headline carried by several outlets was cut. The sort is stable,
+  // so ties keep newest-first order.
+  const extras = [...unpicked]
+    .sort((a, b) => Number(isMajorNews(b)) - Number(isMajorNews(a)) || interestCount(b) - interestCount(a))
+    .slice(0, MAX_UNPICKED_STORIES);
   // The ranker's picks are always shown, even if a newsletter touched on the
   // same news. Only unpicked extras get folded.
   const lead = [...picked, ...extras.filter((item) => !item.coveredBy)];
@@ -206,6 +211,14 @@ export function importanceBoostHours(item: InboxItem, rankIndex: number | undefi
   const topics = interestCount(item);
   const interest = topics === 0 ? 0 : topics === 1 ? 2 : 3;
   return Math.min(coverage + ranked + interest, MAX_IMPORTANCE_BOOST_HOURS);
+}
+
+/** Other outlets that must carry a story for it to count as the day's big news. */
+export const MAJOR_NEWS_COVERAGE = 2;
+
+/** Several of her outlets run it: the kind of headline that should never wait for the next ranking run. */
+export function isMajorNews(item: InboxItem): boolean {
+  return !isNewsletter(item) && (item.coverage ?? 0) >= MAJOR_NEWS_COVERAGE;
 }
 
 /** How many of her interest topics a story matches (headline + teaser). */
