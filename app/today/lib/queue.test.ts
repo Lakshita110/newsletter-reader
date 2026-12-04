@@ -10,6 +10,9 @@ import {
   importanceBoostHours,
   MAX_IMPORTANCE_BOOST_HOURS,
   MAJOR_NEWS_COVERAGE,
+  CONTINUE_READING_DAYS,
+  MAX_CONTINUE_READING,
+  FRONT_PAGE_HOURS,
 } from "./queue";
 
 const now = new Date("2026-11-16T12:00:00Z");
@@ -261,5 +264,59 @@ describe("keeping Today short", () => {
     // It's the most covered story, so it leads the top stories and is in Today's ten.
     expect(ids(q.feed)).toContain("hormuz");
     expect(ids(q.feed).slice(0, 3)).toContain("hormuz");
+  });
+
+  describe("top publications", () => {
+    const paper = (id: string, host: string, date: string, extra: Partial<InboxItem> = {}) =>
+      item(id, "rss", date, { externalUrl: `https://www.${host}/2026/${id}`, publicationKey: `rss:${host}`, ...extra });
+
+    it("gives each top paper's front-page story a place in Today, even when the ranker picked others", () => {
+      const aiPicks = Array.from({ length: 8 }, (_, i) =>
+        item(`ai-${i}`, "rss", hoursAgo(1), { subject: `LLM agents release ${i}` })
+      );
+      const q = build(
+        [
+          ...aiPicks,
+          // Fetched after the ranking run or passed over by it: flagged overflow.
+          paper("nyt", "nytimes.com", hoursAgo(3), { isOverflow: true }),
+          paper("wsj", "wsj.com", hoursAgo(4), { isOverflow: true }),
+          paper("ft", "ft.com", hoursAgo(5), { isOverflow: true }),
+        ],
+        { recommendedIds: aiPicks.map((i) => i.id) }
+      );
+      expect(ids(q.feed)).toEqual(expect.arrayContaining(["nyt", "wsj", "ft"]));
+    });
+
+    it("leads with the paper's most widely covered story, one per paper", () => {
+      const q = build([
+        paper("nyt-minor", "nytimes.com", hoursAgo(1)),
+        paper("nyt-hormuz", "nytimes.com", hoursAgo(2), { coverage: 1 }),
+      ]);
+      expect(ids(q.feed)[0]).toBe("nyt-hormuz");
+    });
+
+    it("stops treating a paper's story as front-page news after FRONT_PAGE_HOURS", () => {
+      const q = build([paper("nyt-old", "nytimes.com", hoursAgo(FRONT_PAGE_HOURS + 1), { isOverflow: true })]);
+      expect(ids(q.feed)).toEqual([]);
+    });
+  });
+
+  describe("Continue reading", () => {
+    const halfRead = (id: string, days: number) => item(id, "gmail", daysAgo(days));
+
+    it("phases out half-read issues older than CONTINUE_READING_DAYS", () => {
+      const q = build([halfRead("recent", 9), halfRead("stale", CONTINUE_READING_DAYS + 1)], {
+        statusById: { recent: "in-progress", stale: "in-progress" },
+      });
+      expect(ids(q.continue)).toEqual(["recent"]);
+      // Still in the Newsletters tab for sit-down reading.
+      expect(ids(q.newsletters)).toContain("stale");
+    });
+
+    it("keeps only the newest few", () => {
+      const many = Array.from({ length: MAX_CONTINUE_READING + 2 }, (_, i) => halfRead(`c-${i}`, 8 + i));
+      const q = build(many, { statusById: Object.fromEntries(many.map((i) => [i.id, "in-progress" as const])) });
+      expect(ids(q.continue)).toEqual(many.slice(0, MAX_CONTINUE_READING).map((i) => i.id));
+    });
   });
 });

@@ -105,7 +105,7 @@ async function getNewsletterItems(userId: string) {
 
 /** Feeds older than this are re-fetched when Today opens. Short, so breaking news shows up within minutes. */
 const RSS_STALE_MS = 10 * 60 * 1000;
-/** Today never waits longer than this on slow feeds; they finish in the background of the next open. */
+/** Today never waits longer than this on slow feeds; they finish in the background (after()) and show on the next open. */
 const RSS_REFRESH_BUDGET_MS = 6000;
 
 /**
@@ -131,6 +131,11 @@ async function refreshStaleFeeds(userId: string) {
     const failed = results.filter((r) => r.status === "rejected").length;
     if (failed > 0) console.warn(`[feed] ${failed}/${results.length} stale feeds failed to refresh`);
   });
+  // Keep slow feeds running after the response. Without after(), Vercel
+  // freezes the function once Today is served, so a big feed (a paper's
+  // front page) that took longer than the budget never finished and its
+  // new stories waited for the next cron, hours later.
+  after(() => syncs);
   await Promise.race([syncs, new Promise((resolve) => setTimeout(resolve, RSS_REFRESH_BUDGET_MS))]);
 }
 
