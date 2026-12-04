@@ -1,5 +1,6 @@
 import type { FeedReadStatus, InboxItem } from "@/app/lib/feed-types";
 import { matchInterests } from "@/lib/interests";
+import { topPublicationOf } from "@/lib/top-publications";
 
 export type QueueSection = "continue" | "feed" | "more" | "covered" | "newsletters" | "saved";
 
@@ -39,7 +40,21 @@ export const MAX_STORIES_PER_SOURCE = 3;
  * Newsletter slots in the top 10, so news always gets most of it. On a slow
  * news day stories leave room unused, and more newsletters fill it.
  */
-export const TODAY_NEWSLETTER_SLOTS = 4;
+export const TODAY_NEWSLETTER_SLOTS = 3;
+/**
+ * A top publication's story counts as front-page news for this long after it
+ * was published (lib/top-publications). Each paper's best one gets a place
+ * near the top of Today even if the ranker hasn't seen or picked it.
+ */
+export const FRONT_PAGE_HOURS = 12;
+/**
+ * A half-read newsletter leaves "Continue reading" this long after it was
+ * published. It's still in the Newsletters tab (NEWSLETTER_WINDOW_DAYS); Today
+ * just stops nagging about it.
+ */
+export const CONTINUE_READING_DAYS = 14;
+/** At most this many half-read issues wait under Today, newest first. */
+export const MAX_CONTINUE_READING = 3;
 
 /** Email newsletters and posts from newsletter-style RSS feeds are read the same way. */
 export function isNewsletter(item: InboxItem): boolean {
@@ -102,7 +117,9 @@ export function buildTodayQueue({
     if (isNewsletter(item)) {
       if (time(item) >= newsletterCutoff) queue.newsletters.push(item);
     } else if (rank.has(item.id)) picked.push(item);
-    else if (item.sourceKind === "rss" && !item.isOverflow) unpicked.push(item);
+    // A fresh story from a top paper is eligible even when the ranker passed
+    // on it (or ran before it existed): front-page news shouldn't wait.
+    else if (item.sourceKind === "rss" && (!item.isOverflow || isFrontPage(item, now))) unpicked.push(item);
   }
 
   picked.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
@@ -112,18 +129,35 @@ export function buildTodayQueue({
   // breaking headline carried by several outlets was cut. The sort is stable,
   // so ties keep newest-first order.
   const extras = [...unpicked]
-    .sort((a, b) => Number(isMajorNews(b)) - Number(isMajorNews(a)) || interestCount(b) - interestCount(a))
+    .sort(
+      (a, b) =>
+        Number(isMajorNews(b)) - Number(isMajorNews(a)) ||
+        Number(isFrontPage(b, now)) - Number(isFrontPage(a, now)) ||
+        interestCount(b) - interestCount(a)
+    )
     .slice(0, MAX_UNPICKED_STORIES);
   // The ranker's picks are always shown, even if a newsletter touched on the
   // same news. Only unpicked extras get folded.
   const lead = [...picked, ...extras.filter((item) => !item.coveredBy)];
-  // The most widely covered stories lead, but one version of each: three
-  // outlets on the same news count once (the best-ranked version wins).
-  const top: InboxItem[] = [];
-  for (const { item } of lead
+  // The top of Today: the most widely covered stories, plus each top paper's
+  // best front-page story, so all the big publications are represented and
+  // not just whichever outlets the ranker favoured. One version per story:
+  // three outlets on the same news count once (the best-ranked one wins).
+  const leads = new Set(publicationLeads(lead, now).map((item) => item.id));
+  const byCoverage = lead
     .map((item, order) => ({ item, order }))
-    .sort((a, b) => (b.item.coverage ?? 0) - (a.item.coverage ?? 0) || a.order - b.order)) {
-    if (top.length >= TOP_STORIES_FIRST) break;
+    .sort((a, b) => (b.item.coverage ?? 0) - (a.item.coverage ?? 0) || a.order - b.order);
+  const topCandidates = [
+    ...byCoverage.slice(0, TOP_STORIES_FIRST),
+    ...byCoverage.slice(TOP_STORIES_FIRST).filter(({ item }) => leads.has(item.id)),
+  ].sort(
+    (a, b) =>
+      (b.item.coverage ?? 0) - (a.item.coverage ?? 0) ||
+      Number(leads.has(b.item.id)) - Number(leads.has(a.item.id)) ||
+      a.order - b.order
+  );
+  const top: InboxItem[] = [];
+  for (const { item } of topCandidates) {
     if (!isSameStoryAsAny(item, top)) top.push(item);
   }
   const topIds = new Set(top.map((item) => item.id));
@@ -163,7 +197,12 @@ export function buildTodayQueue({
   // Only newsletters wait in "Continue reading". A story she opened went to
   // the publisher's site and was read there; once it ages out of Today it
   // shouldn't come back as days-old news.
-  queue.continue = inProgress.filter((item) => !placed.has(item.id) && isNewsletter(item));
+  // It phases out: only issues from the last CONTINUE_READING_DAYS, and only
+  // the newest few, so an issue she gave up on doesn't sit there forever.
+  const continueCutoff = now.getTime() - CONTINUE_READING_DAYS * 86_400_000;
+  queue.continue = inProgress
+    .filter((item) => !placed.has(item.id) && isNewsletter(item) && time(item) >= continueCutoff)
+    .slice(0, MAX_CONTINUE_READING);
   return queue;
 }
 
@@ -200,7 +239,7 @@ export const MAX_IMPORTANCE_BOOST_HOURS = 10;
  * reads newest-first but big news isn't buried under minor fresh items.
  * Coverage (how many of her sources run it) counts most: +2h per extra
  * source, up to 3. The ranker's top 5 picks get +2h, the rest of its top 12
- * +1h, and stories on her interests +2h or +3h. Newsletters are purely
+ * +1h, stories on her interests +2h or +3h, and top papers' stories +2h. Newsletters are purely
  * chronological.
  */
 export function importanceBoostHours(item: InboxItem, rankIndex: number | undefined): number {
@@ -210,7 +249,31 @@ export function importanceBoostHours(item: InboxItem, rankIndex: number | undefi
   // Her interests (lib/interests): +2h for one matching topic, +3h for more.
   const topics = interestCount(item);
   const interest = topics === 0 ? 0 : topics === 1 ? 2 : 3;
-  return Math.min(coverage + ranked + interest, MAX_IMPORTANCE_BOOST_HOURS);
+  // A top paper's story (lib/top-publications): +2h, so front pages hold their place.
+  const paper = topPublicationOf(item.externalUrl) ? 2 : 0;
+  return Math.min(coverage + ranked + interest + paper, MAX_IMPORTANCE_BOOST_HOURS);
+}
+
+/** A story from a top publication (lib/top-publications) published in the last FRONT_PAGE_HOURS. */
+export function isFrontPage(item: InboxItem, now: Date): boolean {
+  if (isNewsletter(item) || !topPublicationOf(item.externalUrl)) return false;
+  const age = now.getTime() - (new Date(item.date).getTime() || 0);
+  return age <= FRONT_PAGE_HOURS * 3_600_000;
+}
+
+/**
+ * Each top paper's best front-page story: the most widely covered, then the
+ * first in `stories` order (ranker picks first, then newest).
+ */
+export function publicationLeads(stories: InboxItem[], now: Date): InboxItem[] {
+  const best = new Map<string, InboxItem>();
+  for (const item of stories) {
+    if (!isFrontPage(item, now)) continue;
+    const paper = topPublicationOf(item.externalUrl)!;
+    const current = best.get(paper);
+    if (!current || (item.coverage ?? 0) > (current.coverage ?? 0)) best.set(paper, item);
+  }
+  return [...best.values()];
 }
 
 /** Other outlets that must carry a story for it to count as the day's big news. */
