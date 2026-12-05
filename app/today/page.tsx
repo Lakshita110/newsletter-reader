@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { SwipeHint, SwipeRow } from "./components/SwipeRow";
+import { trackTouches, whenNotTouching } from "./lib/hold-while-touching";
 import { applyFrozenOrder, freezeOrder, readFrozenOrder, writeFrozenOrder, type FrozenOrder } from "./lib/stable-order";
 import { AppNav } from "@/app/components/AppNav";
 import { GmailBanner } from "./components/GmailBanner";
@@ -97,6 +98,8 @@ export default function TodayPage() {
       const nextItems: InboxItem[] = Array.isArray(feed?.items) ? feed.items : [];
       const nextRecommended: string[] = Array.isArray(feed?.rssMeta?.recommendedIds) ? feed.rssMeta.recommendedIds : [];
       const nextRankMeta = toRankMeta(feed?.rssMeta);
+      // Don't swap the list while she's mid-scroll (see hold-while-touching).
+      await whenNotTouching();
       setItems(nextItems);
       setRecommendedIds(nextRecommended);
       setRankMeta(nextRankMeta);
@@ -123,6 +126,10 @@ export default function TodayPage() {
       setIsLoading(false);
     }
   }, []);
+
+  // Start watching touches at once, so a scroll that begins before the fresh
+  // list arrives is known about when it does.
+  useEffect(() => trackTouches(), []);
 
   useEffect(() => {
     if (sessionStatus === "unauthenticated") router.replace("/sign-in");

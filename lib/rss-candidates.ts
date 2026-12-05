@@ -1,4 +1,5 @@
 import { longformSourceIds } from "@/lib/longform";
+import { isLightSection } from "@/lib/top-publications";
 import { prisma } from "@/lib/prisma";
 import { normalizeRssCategory } from "@/lib/rss-categories";
 import { countSourceCoverage, findSameStories } from "@/lib/story-buzz";
@@ -102,6 +103,8 @@ export type AiRankItem = {
   publishedAtIso: string;
   /** How many of her other sources run the same story today (lib/story-buzz.ts). */
   coverage?: number;
+  /** An advice column, magazine, opinion or lifestyle piece (lib/top-publications). */
+  light?: boolean;
 };
 
 export type RankingCandidateSet = {
@@ -233,6 +236,7 @@ export async function buildRankingCandidates(params: {
     sourceName: candidate.sourceName,
     publishedAtIso: (candidate.item.publishedAt ?? candidate.item.createdAt).toISOString(),
     coverage: coverage.get(candidate.feedItem.id) ?? 0,
+    light: isLightSection(candidate.feedItem.externalUrl, candidate.sourceName),
   }));
 
   const totalCap = getRssDailyTargetCap(sortedFallback.length, recommendationCap);

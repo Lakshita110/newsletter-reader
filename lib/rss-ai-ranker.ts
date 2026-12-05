@@ -11,6 +11,8 @@ type RankItemInput = {
   author?: string | null;
   sourceName?: string | null;
   publishedAtIso: string;
+  /** Advice/magazine/opinion/lifestyle piece (lib/top-publications). */
+  light?: boolean;
 };
 
 type RankRequest = {
@@ -261,6 +263,9 @@ export async function rankItemsForDailyCap(req: RankRequest): Promise<RankResult
       return [
         `${index + 1}. id=${item.id}`,
         `coverage=${item.coverage ?? 0}`,
+        // Tags advice columns, magazine features, opinion and lifestyle so the
+        // model can't mistake a well-written column for the day's news.
+        item.light ? "section=light (advice/magazine/opinion/lifestyle)" : null,
         topicsLine(item),
         `source=${item.sourceName?.trim() || "unknown"}`,
         `title=${item.title}`,
@@ -320,7 +325,7 @@ Source coverage:
 Aim for at least ${targetUniqueSources} distinct sources when possible, while still prioritizing overall relevance.
 
 Quality guidance:
-Prefer original reporting and analysis over rewrites of press releases, listicles, and pieces whose snippet promises nothing specific. A reason must name what the reader gets from this particular piece (e.g. "inside look at TSMC's Arizona yields"), never a generic label like "relevant tech news".
+Prefer original reporting and analysis over rewrites of press releases, listicles, and pieces whose snippet promises nothing specific. Items marked section=light (advice columns, personal-dilemma Q&As, magazine features, opinion, lifestyle) go below every substantive news or analysis piece; pick one only when the pool has nothing better. A big publication's name never makes a light piece important. A reason must name what the reader gets from this particular piece (e.g. "inside look at TSMC's Arizona yields"), never a generic label like "relevant tech news".
 
 Return exactly one line of JSON only: {"picks":[{"id":"<id>","reason":"<=10 words why"}, ...]}
 Rules: order best-to-worst, exactly ${pickCount} picks, unique ids, every id must be from: ${validIds}. Every pick object must have both "id" and "reason" — never emit an id without its reason.

@@ -111,6 +111,36 @@ describe("rankItemsForDailyCap", () => {
     expect(prompt).toContain("Lead with the day's most important news");
   });
 
+  it("marks advice columns and magazine pieces as light and tells the model to rank them below news", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "test-key");
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [{ finish_reason: "stop", message: { content: '{"picks":[{"id":"rss:news","reason":"x"}]}' } }],
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await rankItemsForDailyCap({
+      dayKey: "2026-12-05-light",
+      cap: 5,
+      items: [
+        { id: "rss:news", title: "UK spy chief warns", publishedAtIso: "2026-12-05T00:00:00.000Z" },
+        {
+          id: "rss:advice",
+          title: "My Ailing Mother Is Against Antidepressants",
+          light: true,
+          publishedAtIso: "2026-12-05T00:00:00.000Z",
+        },
+      ],
+    });
+
+    const prompt = JSON.parse(fetchMock.mock.calls[0][1].body).messages[1].content as string;
+    expect(prompt).toContain("id=rss:advice\ncoverage=0\nsection=light");
+    expect(prompt).not.toContain("id=rss:news\ncoverage=0\nsection=light");
+    expect(prompt).toContain("go below every substantive news or analysis piece");
+  });
+
   it("still calls the AI (and gets reasons) when candidates already fit within the cap", async () => {
     // Previously this case skipped the AI call entirely and returned every id
     // with an empty reasons map, so "why?" pills never showed at all on a day

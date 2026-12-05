@@ -1,6 +1,6 @@
 import type { FeedReadStatus, InboxItem } from "@/app/lib/feed-types";
 import { matchInterests } from "@/lib/interests";
-import { topPublicationOf } from "@/lib/top-publications";
+import { isLightSection, topPublicationOf } from "@/lib/top-publications";
 
 export type QueueSection = "continue" | "feed" | "more" | "covered" | "newsletters" | "saved";
 
@@ -133,6 +133,7 @@ export function buildTodayQueue({
       (a, b) =>
         Number(isMajorNews(b)) - Number(isMajorNews(a)) ||
         Number(isFrontPage(b, now)) - Number(isFrontPage(a, now)) ||
+        Number(isLight(a)) - Number(isLight(b)) ||
         interestCount(b) - interestCount(a)
     )
     .slice(0, MAX_UNPICKED_STORIES);
@@ -250,13 +251,18 @@ export function importanceBoostHours(item: InboxItem, rankIndex: number | undefi
   const topics = interestCount(item);
   const interest = topics === 0 ? 0 : topics === 1 ? 2 : 3;
   // A top paper's story (lib/top-publications): +2h, so front pages hold their place.
-  const paper = topPublicationOf(item.externalUrl) ? 2 : 0;
+  const paper = topPublicationOf(item.externalUrl) && !isLight(item) ? 2 : 0;
   return Math.min(coverage + ranked + interest + paper, MAX_IMPORTANCE_BOOST_HOURS);
 }
 
-/** A story from a top publication (lib/top-publications) published in the last FRONT_PAGE_HOURS. */
+/** An advice column, magazine feature, opinion or lifestyle piece (lib/top-publications): never front-page news. */
+export function isLight(item: InboxItem): boolean {
+  return isLightSection(item.externalUrl, item.publicationName);
+}
+
+/** A news story (not a light section) from a top publication, published in the last FRONT_PAGE_HOURS. */
 export function isFrontPage(item: InboxItem, now: Date): boolean {
-  if (isNewsletter(item) || !topPublicationOf(item.externalUrl)) return false;
+  if (isNewsletter(item) || !topPublicationOf(item.externalUrl) || isLight(item)) return false;
   const age = now.getTime() - (new Date(item.date).getTime() || 0);
   return age <= FRONT_PAGE_HOURS * 3_600_000;
 }
