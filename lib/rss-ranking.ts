@@ -9,7 +9,7 @@ import { getRecentReadingSignals } from "@/lib/reading-signals";
 export type RankingItem = AiRankItem;
 
 /** Bump when the ranking prompt or its inputs change meaningfully. */
-const RANKER_VERSION = "2026-12-02-interest-topics";
+const RANKER_VERSION = "2026-12-05-light-sections";
 
 export function buildRankInputFingerprint(
   dayKey: string,

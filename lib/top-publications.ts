@@ -35,3 +35,46 @@ export function topPublicationOf(url: string | undefined | null): string | null 
   }
   return TOP_PUBLICATION_HOSTS.find(([top]) => host === top || host.endsWith(`.${top}`))?.[1] ?? null;
 }
+
+/**
+ * Sections of a paper that aren't the day's news: advice columns, magazine
+ * features, opinion, lifestyle. A story from these must not take a paper's
+ * front-page place (she flagged an NYT Magazine advice column leading Today).
+ * Matched on the link's path, plus the feed's own name for section feeds
+ * like "NYT Magazine" whose links don't always say so.
+ */
+const LIGHT_PATH_SEGMENTS = new Set([
+  "magazine",
+  "t-magazine",
+  "style",
+  "well",
+  "opinion",
+  "commentisfree",
+  "arts",
+  "books",
+  "food",
+  "dining",
+  "travel",
+  "realestate",
+  "fashion",
+  "lifestyle",
+  "lifeandstyle",
+  "life-arts",
+  "crosswords",
+  "games",
+  "podcasts",
+  "howtospendit",
+]);
+const LIGHT_FEED_NAME = /\b(magazine|style|opinion|well|food|cooking|travel|books|arts|lifestyle|culture)\b/i;
+
+export function isLightSection(url: string | undefined | null, feedName?: string | null): boolean {
+  if (feedName && LIGHT_FEED_NAME.test(feedName)) return true;
+  if (!url) return false;
+  let path: string;
+  try {
+    path = new URL(url).pathname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return path.split("/").some((segment) => LIGHT_PATH_SEGMENTS.has(segment));
+}

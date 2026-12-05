@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { syncRssSource } from "@/lib/rss";
 import { dayKeyUtc } from "@/lib/rss-helpers";
@@ -9,8 +9,12 @@ import { syncAllMailboxes } from "@/lib/newsletter-sync";
 export { refreshTodaySnapshotForUser };
 
 export const dynamic = "force-dynamic";
-// RSS sync + newsletter sync + one ranking call per user.
-export const maxDuration = 60;
+// RSS sync + newsletter sync + one ranking call per user. GPT-5 mini over a
+// full day's pool can take most of a minute on its own, so 60s (the old
+// value) cut runs off mid-ranking and no snapshot was saved.
+export const maxDuration = 300;
+/** Longest the run waits on feeds before ranking with what it has. */
+const FEED_SYNC_BUDGET_MS = 25_000;
 
 export async function GET(req: Request) {
   const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -33,7 +37,17 @@ export async function GET(req: Request) {
       `[rss-refresh-rank][${requestId}] starting sync day="${dayKey}" activeSources=${activeSources.length}`
     );
 
-    const syncResults = await Promise.allSettled(activeSources.map((row) => syncRssSource(row.rssSourceId)));
+    // Feeds get a fixed budget so ranking always has time left. A feed still
+    // syncing when it runs out finishes in the background (after()), and its
+    // stories are picked up by the next run or the next open of Today.
+    const syncing = activeSources.map((row) => syncRssSource(row.rssSourceId));
+    after(() => Promise.allSettled(syncing));
+    const timedOut = new Error(`still syncing after ${FEED_SYNC_BUDGET_MS / 1000}s`);
+    const syncResults = await Promise.allSettled(
+      syncing.map((p) =>
+        Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(timedOut), FEED_SYNC_BUDGET_MS))])
+      )
+    );
 
     let syncedSources = 0;
     let syncInserted = 0;

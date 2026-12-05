@@ -5,8 +5,9 @@ import { readMostRecentSnapshot } from "@/lib/rank-snapshot";
 import { dayKeyUtc } from "@/lib/rss-helpers";
 
 export const dynamic = "force-dynamic";
-// A strong model ranking ~100 candidates can take tens of seconds.
-export const maxDuration = 60;
+// A strong model ranking ~100 candidates can take tens of seconds, sometimes
+// past a minute; at 60s the call was cut off and nothing was saved.
+export const maxDuration = 300;
 
 /** Ignore repeat taps: one paid ranking call per user per window is plenty. */
 const MIN_INTERVAL_MS = 3 * 60 * 1000;

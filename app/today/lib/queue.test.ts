@@ -295,6 +295,18 @@ describe("keeping Today short", () => {
       expect(ids(q.feed)[0]).toBe("nyt-hormuz");
     });
 
+    it("never gives a paper's place to an advice column or magazine piece", () => {
+      const q = build([
+        paper("nyt-advice", "nytimes.com", hoursAgo(1), {
+          externalUrl: "https://www.nytimes.com/2026/12/05/magazine/ailing-mother-antidepressants.html",
+          publicationName: "NYT Magazine",
+          isOverflow: true,
+        }),
+        paper("wsj-news", "wsj.com", hoursAgo(6), { isOverflow: true }),
+      ]);
+      expect(ids(q.feed)).toEqual(["wsj-news"]);
+    });
+
     it("stops treating a paper's story as front-page news after FRONT_PAGE_HOURS", () => {
       const q = build([paper("nyt-old", "nytimes.com", hoursAgo(FRONT_PAGE_HOURS + 1), { isOverflow: true })]);
       expect(ids(q.feed)).toEqual([]);

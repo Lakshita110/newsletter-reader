@@ -4,6 +4,10 @@ import { prisma } from "@/lib/prisma";
 import { extractImageUrlFromHtml, getRssLookbackCutoff, getRssLookbackDays } from "@/lib/rss-helpers";
 
 const parser = new Parser({
+  // rss-parser waits 60s by default. One hung feed then held the whole cron
+  // run (sync, then ranking) until Vercel killed it, so the day's ranking
+  // never got written and Today kept a picks list from the night before.
+  timeout: 15_000,
   customFields: {
     item: [
       ["media:content", "mediaContent", { keepArray: true }],
